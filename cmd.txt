@@ -1,0 +1,1037 @@
+============================================================
+3. ABRIR O PROJETO
+============================================================
+
+Abrir a pasta do projeto:
+
+api-login-hash-jwt
+
+Rodar o servidor:
+
+npm run start:dev
+
+Conferir se a aplicação está rodando sem erros.
+
+Resultado esperado no terminal:
+
+Found 0 errors. Watching for file changes.
+
+============================================================
+4. CRIAR UMA ROTA PÚBLICA
+============================================================
+
+Arquivo:
+src/auth/auth.controller.ts
+
+import { Controller, Body, Post, Get } from '@nestjs/common';
+import { AuthService } from './auth.service';
+import { LoginDto } from './dto/login.dto';
+
+@Controller('auth')
+export class AuthController {
+  constructor(private authService: AuthService) {}
+
+  @Post('login')
+  login(@Body() loginDto: LoginDto) {
+    return this.authService.login(loginDto);
+  }
+
+  @Get('publica')
+  rotaPublica() {
+    return {
+      mensagem: 'Esta é uma rota pública. Qualquer pessoa pode acessar.',
+    };
+  }
+}
+
+============================================================
+5. TESTAR A ROTA PÚBLICA
+============================================================
+
+No navegador ou Thunder Client:
+
+GET
+
+http://localhost:3000/auth/publica
+
+Resultado esperado:
+
+{
+  "mensagem": "Esta é uma rota pública. Qualquer pessoa pode acessar."
+}
+
+============================================================
+6. CRIAR UMA ROTA PRIVADA, MAS AINDA SEM PROTEÇÃO
+============================================================
+
+No mesmo arquivo:
+
+src/auth/auth.controller.ts
+
+import { Controller, Body, Post, Get } from '@nestjs/common';
+import { AuthService } from './auth.service';
+import { LoginDto } from './dto/login.dto';
+
+@Controller('auth')
+export class AuthController {
+  constructor(private authService: AuthService) {}
+
+  @Post('login')
+  login(@Body() loginDto: LoginDto) {
+    return this.authService.login(loginDto);
+  }
+
+  @Get('publica')
+  rotaPublica() {
+    return {
+      mensagem: 'Esta é uma rota pública. Qualquer pessoa pode acessar.',
+    };
+  }
+
+  @Get('privada')
+  rotaPrivada() {
+    return {
+      mensagem: 'Esta é uma rota privada, mas ainda não está protegida.',
+    };
+  }
+}
+
+============================================================
+7. TESTAR A ROTA PRIVADA SEM PROTEÇÃO
+============================================================
+
+No navegador ou Thunder Client:
+
+GET
+
+http://localhost:3000/auth/privada
+
+Resultado esperado:
+
+{
+  "mensagem": "Esta é uma rota privada, mas ainda não está protegida."
+}
+
+============================================================
+9. CRIAR O AUTH.GUARD.TS
+============================================================
+
+Criar o arquivo:
+
+src/auth/auth.guard.ts
+
+Código completo comentado:
+
+import {
+  // Interface que define se uma requisição
+  // pode ou não continuar.
+  CanActivate,
+
+  // Permite acessar informações da requisição,
+  // resposta e outros dados da execução.
+  ExecutionContext,
+
+  // Indica que esta classe pode ser injetada
+  // pelo sistema de dependência do NestJS.
+  Injectable,
+
+  // Exceção utilizada para retornar
+  // erro 401 Unauthorized.
+  UnauthorizedException,
+} from '@nestjs/common';
+
+// Serviço responsável por validar o JWT.
+import { JwtService } from '@nestjs/jwt';
+
+// Tipagem da requisição HTTP.
+import { Request } from 'express';
+
+@Injectable()
+export class AuthGuard implements CanActivate {
+  // Recebe o JwtService por injeção de dependência.
+  constructor(private jwtService: JwtService) {}
+
+  // Método executado automaticamente sempre que
+  // uma rota protegida recebe uma requisição.
+  async canActivate(context: ExecutionContext): Promise<boolean> {
+    // Obtém a requisição HTTP atual.
+    const request = context.switchToHttp().getRequest<Request>();
+
+    // Tenta extrair o token enviado no Header Authorization.
+    const token = this.extrairToken(request);
+
+    // Caso nenhum token seja enviado,
+    // bloqueia imediatamente o acesso.
+    if (!token) {
+      throw new UnauthorizedException('Token não informado');
+    }
+
+    try {
+      // Valida o token utilizando a mesma
+      // chave secreta usada para gerá-lo.
+      const payload = await this.jwtService.verifyAsync(token, {
+        secret: process.env.JWT_SECRET,
+      });
+
+      // Se o token for válido, armazena as informações
+      // do usuário dentro da requisição.
+      // Essas informações poderão ser utilizadas
+      // posteriormente pelo Controller.
+      request['user'] = payload;
+    } catch {
+      // Se ocorrer qualquer erro durante a validação,
+      // significa que o token é inválido ou expirou.
+      throw new UnauthorizedException('Token inválido');
+    }
+
+    // Se chegou até aqui, a requisição pode continuar.
+    return true;
+  }
+
+  // Método responsável por extrair apenas o token
+  // enviado no cabeçalho Authorization.
+  private extrairToken(request: Request): string | undefined {
+    // Obtém o valor do Header Authorization.
+    const authHeader = request.headers.authorization;
+
+    // Caso o Header não exista,
+    // retorna undefined.
+    if (!authHeader) {
+      return undefined;
+    }
+
+    // Divide o conteúdo em duas partes:
+    // Bearer TOKEN
+    const [tipo, token] = authHeader.split(' ');
+
+    // Verifica se o tipo informado é "Bearer".
+    // Se for, retorna apenas o token.
+    // Caso contrário, retorna undefined.
+    return tipo === 'Bearer' ? token : undefined;
+  }
+}
+
+============================================================
+10. EXPLICAR O AUTHGUARD
+============================================================
+
+Pontos principais:
+
+1. O Guard implementa CanActivate.
+2. O método canActivate decide se a rota pode continuar.
+3. Ele acessa a requisição.
+4. Ele tenta pegar o token do Header Authorization.
+5. Se não tiver token, retorna 401.
+6. Se tiver token, tenta validar.
+7. Se o token for inválido, retorna 401.
+8. Se o token for válido, libera a requisição.
+9. O payload do token é colocado em request.user.
+
+Explicação sobre esta linha:
+
+request['user'] = payload;
+
+Essa linha guarda os dados do usuário autenticado dentro da requisição.
+Depois, o Controller pode acessar essas informações.
+
+============================================================
+11. CONFIGURAR O JWT_SECRET
+============================================================
+
+IMPORTANTE:
+
+O Guard usa: process.env.JWT_SECRET
+
+Então o .env precisa ter:
+
+JWT_SECRET=chave-secreta-da-aula
+
+Arquivo:
+
+.env
+
+Adicionar:
+
+JWT_SECRET=chave-secreta-da-aula
+
+Observação:
+
+A chave precisa ser a mesma usada para gerar o token.
+
+Se na aula anterior o JwtModule ficou com a chave fixa assim:
+
+secret: 'chave-secreta-da-aula'
+
+Podemos ajustar para usar o .env.
+
+============================================================
+12. AJUSTAR AUTH.MODULE.TS
+============================================================
+
+Arquivo:
+
+src/auth/auth.module.ts
+
+Versão recomendada:
+
+import { Module } from '@nestjs/common';
+import { JwtModule } from '@nestjs/jwt';
+
+import { AuthController } from './auth.controller';
+import { AuthService } from './auth.service';
+import { AuthGuard } from './auth.guard';
+
+import { DatabaseModule } from '../database/database.module';
+
+@Module({
+  imports: [
+    DatabaseModule,
+
+    JwtModule.register({
+      secret: process.env.JWT_SECRET,
+      signOptions: {
+        expiresIn: '1h',
+      },
+    }),
+  ],
+
+  controllers: [AuthController],
+
+  providers: [AuthService, AuthGuard],
+})
+export class AuthModule {}
+
+Explicação:
+
+- DatabaseModule permite consultar o banco no AuthService.
+- JwtModule permite gerar e validar tokens.
+- AuthGuard foi adicionado em providers para que o Nest consiga injetar o JwtService nele.
+
+Observação:
+
+Se o projeto já estava gerando token corretamente antes, manter o restante da configuração e apenas adicionar:
+
+import { AuthGuard } from './auth.guard';
+
+E em providers:
+
+providers: [AuthService, AuthGuard],
+
+============================================================
+13. APLICAR O GUARD NA ROTA PRIVADA
+============================================================
+
+Arquivo:
+
+src/auth/auth.controller.ts
+
+Código completo neste momento:
+
+import {
+  Controller,
+  Body,
+  Post,
+  Get,
+  UseGuards,
+  Req,
+} from '@nestjs/common';
+
+import { AuthService } from './auth.service';
+import { LoginDto } from './dto/login.dto';
+import { AuthGuard } from './auth.guard';
+
+@Controller('auth')
+export class AuthController {
+  constructor(private authService: AuthService) {}
+
+  @Post('login')
+  login(@Body() loginDto: LoginDto) {
+    return this.authService.login(loginDto);
+  }
+
+  @Get('publica')
+  rotaPublica() {
+    return {
+      mensagem: 'Esta é uma rota pública. Qualquer pessoa pode acessar.',
+    };
+  }
+
+  @UseGuards(AuthGuard)
+  @Get('privada')
+  rotaPrivada(@Req() req) {
+    return {
+      mensagem: 'Token válido! Bem-vindo à área protegida.',
+      usuario: req.user,
+    };
+  }
+}
+
+============================================================
+14. TESTAR A ROTA PRIVADA SEM TOKEN
+============================================================
+
+No Thunder Client:
+
+GET
+
+http://localhost:3000/auth/privada
+
+Não enviar nenhum Header.
+
+Resultado esperado:
+
+{
+  "message": "Token não informado",
+  "error": "Unauthorized",
+  "statusCode": 401
+}
+
+============================================================
+15. FAZER LOGIN E COPIAR O TOKEN
+============================================================
+
+No Thunder Client:
+
+POST
+
+http://localhost:3000/auth/login
+
+Body JSON:
+
+{
+  "email": "maria@email.com",
+  "senha": "123456"
+}
+
+Resultado esperado:
+
+{
+  "mensagem": "Login realizado com sucesso!",
+  "access_token": "eyJhbGc...",
+  "usuario": {
+    "id": 2,
+    "nome": "Maria",
+    "email": "maria@email.com"
+  }
+}
+
+Copiar o access_token.
+
+============================================================
+16. TESTAR A ROTA PRIVADA COM TOKEN
+============================================================
+
+No Thunder Client:
+
+GET
+
+http://localhost:3000/auth/privada
+
+Headers:
+
+Authorization
+
+Bearer TOKEN_AQUI
+
+Exemplo:
+
+Authorization: Bearer eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9...
+
+Resultado esperado:
+
+{
+  "mensagem": "Token válido! Bem-vindo à área protegida.",
+  "usuario": {
+    "id": 2,
+    "email": "maria@email.com",
+    "iat": 123456789,
+    "exp": 123456999
+  }
+}
+
+Observação:
+
+Os campos exatos dependem do payload usado no auth.service.ts.
+
+Se o payload foi:
+
+const payload = {
+  id: usuario.id,
+  email: usuario.email,
+};
+
+Então o req.user terá id e email.
+
+Se o payload foi:
+
+const payload = {
+  sub: usuario.id,
+  email: usuario.email,
+};
+
+Então o req.user terá sub e email.
+
+============================================================
+17. EXPLICAR O PAYLOAD DO TOKEN
+============================================================
+
+Payload é o conteúdo que colocamos dentro do token.
+
+Exemplo:
+
+const payload = {
+  id: usuario.id,
+  email: usuario.email,
+};
+
+O JWT não deve guardar senha.
+
+Explicação:
+
+JWT não é criptografado.
+JWT é assinado.
+
+Isso significa que ele pode ser lido, mas não pode ser alterado sem invalidar a assinatura.
+
+Pergunta para a turma:
+
+Podemos colocar senha dentro do token?
+
+Resposta:
+
+Não.
+
+============================================================
+20. AJUSTAR LOGIN.HTML
+============================================================
+
+Arquivo:
+
+frontend/login.html
+
+Garantir que exista uma área para mostrar o token.
+
+Codigo completo:
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+
+<head>
+  <meta charset="UTF-8" />
+  <title>Login</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+
+<body>
+  <main class="container">
+    <section class="card">
+      <h1>Login</h1>
+      <p>Entre com seu email e senha.</p>
+
+      <form id="formLogin">
+        <input type="email" id="emailLogin" placeholder="Email" required />
+        <input type="password" id="senhaLogin" placeholder="Senha" required />
+
+        <button type="submit">Entrar</button>
+      </form>
+
+      <p id="mensagemLogin" class="mensagem"></p>
+
+      <div id="areaToken" class="token-container">
+        <h2>Token JWT gerado:</h2>
+        <p id="token"></p>
+      </div>
+
+      <a id="linkPerfil" href="perfil.html" style="display: none;">
+        Ir para Área Protegida
+      </a>
+
+      <a href="cadastro.html">Criar uma conta</a>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+
+</html>
+
+============================================================
+21. AJUSTAR O LOGIN NO APP.JS
+============================================================
+
+Arquivo:
+
+frontend/app.js
+
+No trecho do login, usar este código:
+
+const formLogin = document.getElementById('formLogin');
+
+if (formLogin) {
+  formLogin.addEventListener('submit', async function (event) {
+    event.preventDefault();
+
+    const email = document.getElementById('emailLogin').value;
+    const senha = document.getElementById('senhaLogin').value;
+
+    const resposta = await fetch(`${API_URL}/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email, senha }),
+    });
+
+    const dados = await resposta.json();
+
+    if (resposta.ok) {
+      document.getElementById('mensagemLogin').textContent = dados.mensagem;
+
+      document.getElementById('areaToken').style.display = 'block';
+      document.getElementById('token').textContent = dados.access_token;
+
+      document.getElementById('linkPerfil').style.display = 'block';
+    } else {
+      document.getElementById('mensagemLogin').textContent =
+        dados.message || 'Erro ao realizar login.';
+
+      document.getElementById('areaToken').style.display = 'none';
+      document.getElementById('linkPerfil').style.display = 'none';
+    }
+
+    formLogin.reset();
+  });
+}
+
+============================================================
+22. CRIAR A PÁGINA PERFIL.HTML
+============================================================
+
+Criar o arquivo:
+
+frontend/perfil.html
+
+Código completo:
+
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <title>Área Protegida</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body id="paginaPerfil">
+
+  <div class="container">
+    <div class="card">
+      <h1>Área Protegida</h1>
+
+      <p>Cole abaixo o token JWT gerado no login.</p>
+
+      <textarea
+        id="campoToken"
+        placeholder="Cole seu token aqui"
+      ></textarea>
+
+      <button id="botaoValidar">Validar Acesso</button>
+
+      <p id="mensagemPerfil" class="mensagem"></p>
+
+      <div id="dadosUsuario" class="perfil-info" style="display: none;">
+        <h2>Usuário autenticado</h2>
+
+        <p><strong>ID:</strong> <span id="idUsuario"></span></p>
+        <p><strong>E-mail:</strong> <span id="emailUsuario"></span></p>
+      </div>
+
+      <a href="login.html">Voltar para o login</a>
+    </div>
+  </div>
+
+  <script src="app.js"></script>
+</body>
+</html>
+
+Explicação:
+
+Essa página simula uma área protegida.
+Ela só mostra os dados do usuário se o token for válido.
+
+============================================================
+23. ADICIONAR CSS DA PÁGINA PERFIL
+============================================================
+
+Arquivo:
+
+frontend/style.css
+
+Manter o CSS existente e adicionar no final:
+
+textarea {
+  width: 100%;
+  min-height: 120px;
+  padding: 12px;
+  margin-top: 16px;
+  margin-bottom: 12px;
+  border: 1px solid #ccc;
+  border-radius: 8px;
+  font-size: 14px;
+  resize: vertical;
+}
+
+.perfil-info {
+  margin-top: 24px;
+  padding: 16px;
+  background: #f9fafb;
+  border: 1px solid #ddd;
+  border-radius: 8px;
+}
+
+.perfil-info h2 {
+  font-size: 18px;
+  margin-top: 0;
+  color: #2563eb;
+}
+
+.perfil-info p {
+  margin: 8px 0;
+  word-break: break-all;
+}
+
+Explicação:
+
+- textarea: campo para colar o token.
+- perfil-info: card que mostrará os dados do usuário autenticado.
+
+============================================================
+24. IMPLEMENTAR A VALIDAÇÃO DO TOKEN NO APP.JS
+============================================================
+
+Arquivo:
+
+frontend/app.js
+
+Adicionar no final do arquivo:
+
+const paginaPerfil = document.getElementById('paginaPerfil');
+
+if (paginaPerfil) {
+  const campoToken = document.getElementById('campoToken');
+  const botaoValidar = document.getElementById('botaoValidar');
+  const mensagemPerfil = document.getElementById('mensagemPerfil');
+  const dadosUsuario = document.getElementById('dadosUsuario');
+
+  botaoValidar.addEventListener('click', async function () {
+    const token = campoToken.value;
+
+    if (!token) {
+      mensagemPerfil.textContent = 'Informe um token para acessar.';
+      dadosUsuario.style.display = 'none';
+      return;
+    }
+
+    const resposta = await fetch(`${API_URL}/auth/privada`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    const dados = await resposta.json();
+
+    if (resposta.ok) {
+      mensagemPerfil.textContent = dados.mensagem;
+
+      document.getElementById('idUsuario').textContent =
+        dados.usuario?.id || dados.usuario?.sub || 'Não informado';
+
+      document.getElementById('emailUsuario').textContent =
+        dados.usuario?.email || 'Não informado';
+
+      dadosUsuario.style.display = 'block';
+    } else {
+      mensagemPerfil.textContent = dados.message || 'Acesso negado.';
+      dadosUsuario.style.display = 'none';
+    }
+  });
+}
+
+
+============================================================
+25. APP.JS COMPLETO
+============================================================
+
+Arquivo:
+
+frontend/app.js
+
+Código completo:
+
+const API_URL = 'http://localhost:3000';
+
+const formCadastro = document.getElementById('formCadastro');
+
+if (formCadastro) {
+  formCadastro.addEventListener('submit', async function (event) {
+    event.preventDefault();
+
+    const nome = document.getElementById('nome').value;
+    const email = document.getElementById('emailCadastro').value;
+    const senha = document.getElementById('senhaCadastro').value;
+
+    const resposta = await fetch(`${API_URL}/usuarios`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ nome, email, senha }),
+    });
+
+    const dados = await resposta.json();
+
+    document.getElementById('mensagemCadastro').textContent =
+      dados.mensagem || 'Erro ao cadastrar usuário.';
+
+    formCadastro.reset();
+  });
+}
+
+const formLogin = document.getElementById('formLogin');
+
+if (formLogin) {
+  formLogin.addEventListener('submit', async function (event) {
+    event.preventDefault();
+
+    const email = document.getElementById('emailLogin').value;
+    const senha = document.getElementById('senhaLogin').value;
+
+    const resposta = await fetch(`${API_URL}/auth/login`, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ email, senha }),
+    });
+
+    const dados = await resposta.json();
+
+    if (resposta.ok) {
+      document.getElementById('mensagemLogin').textContent = dados.mensagem;
+
+      document.getElementById('areaToken').style.display = 'block';
+      document.getElementById('token').textContent = dados.access_token;
+
+      document.getElementById('linkPerfil').style.display = 'block';
+    } else {
+      document.getElementById('mensagemLogin').textContent =
+        dados.message || 'Erro ao realizar login.';
+
+      document.getElementById('areaToken').style.display = 'none';
+      document.getElementById('linkPerfil').style.display = 'none';
+    }
+
+    formLogin.reset();
+  });
+}
+
+const paginaPerfil = document.getElementById('paginaPerfil');
+
+if (paginaPerfil) {
+  const campoToken = document.getElementById('campoToken');
+  const botaoValidar = document.getElementById('botaoValidar');
+  const mensagemPerfil = document.getElementById('mensagemPerfil');
+  const dadosUsuario = document.getElementById('dadosUsuario');
+
+  botaoValidar.addEventListener('click', async function () {
+    const token = campoToken.value;
+
+    if (!token) {
+      mensagemPerfil.textContent = 'Informe um token para acessar.';
+      dadosUsuario.style.display = 'none';
+      return;
+    }
+
+    const resposta = await fetch(`${API_URL}/auth/privada`, {
+      method: 'GET',
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+    });
+
+    const dados = await resposta.json();
+
+    if (resposta.ok) {
+      mensagemPerfil.textContent = dados.mensagem;
+
+      document.getElementById('idUsuario').textContent =
+        dados.usuario?.id || dados.usuario?.sub || 'Não informado';
+
+      document.getElementById('emailUsuario').textContent =
+        dados.usuario?.email || 'Não informado';
+
+      dadosUsuario.style.display = 'block';
+    } else {
+      mensagemPerfil.textContent = dados.message || 'Acesso negado.';
+      dadosUsuario.style.display = 'none';
+    }
+  });
+}
+
+============================================================
+26. TESTAR O FLUXO VISUAL
+============================================================
+
+Garantir que a API está rodando:
+
+npm run start:dev
+
+Abrir com Live Server:
+
+frontend/login.html
+
+Fazer login com um usuário cadastrado.
+
+Resultado esperado:
+
+- Mensagem de login realizado.
+- Token exibido na tela.
+- Link "Ir para Área Protegida" aparecendo.
+
+Copiar o token.
+
+Clicar em:
+
+Ir para Área Protegida
+
+Colar o token no campo.
+
+Clicar em:
+
+Validar Acesso
+
+Resultado esperado:
+
+Mensagem:
+
+Token válido! Bem-vindo à área protegida.
+
+E exibição de:
+
+ID
+E-mail
+
+============================================================
+27. TESTE SEM TOKEN
+============================================================
+
+Na página perfil.html:
+
+Deixar o campo vazio.
+
+Clicar em:
+
+Validar Acesso
+
+Resultado esperado:
+
+Informe um token para acessar.
+
+Explicação:
+
+O front-end nem envia a requisição para a API se o campo estiver vazio.
+
+============================================================
+28. TESTE COM TOKEN INVÁLIDO
+============================================================
+
+Colar o token e alterar um caractere.
+
+Clicar em:
+
+Validar Acesso
+
+Resultado esperado:
+
+Token inválido
+
+ou
+
+Acesso negado
+
+Explicação:
+
+O Guard tentou validar o token.
+Como o token foi alterado, a assinatura não confere.
+Por isso o acesso foi bloqueado.
+
+============================================================
+29. TESTE COM TOKEN CORRETO
+============================================================
+
+Colar novamente o token original.
+
+Clicar em:
+
+Validar Acesso
+
+Resultado esperado:
+
+Acesso liberado.
+
+Explicação:
+
+O token é válido.
+O Guard permite que a requisição chegue ao Controller.
+
+============================================================
+30. EXPLICAÇÃO FINAL DO FLUXO
+============================================================
+
+Fluxo completo:
+
+Cadastro
+↓
+Senha é transformada em hash
+↓
+Banco guarda o hash
+↓
+Login
+↓
+bcrypt.compare() valida a senha
+↓
+JWT é gerado
+↓
+Usuário copia o token
+↓
+Token é enviado na rota privada
+↓
+Guard valida o token
+↓
+Controller responde
+
+============================================================
+32. FECHAMENTO
+============================================================
+
+Resumo:
+
+bcrypt:
+Protege a senha.
+
+JWT:
+Identifica o usuário autenticado.
+
+Guard:
+Protege rotas da aplicação.
+
+Bearer Token:
+É a forma de enviar o JWT para o servidor.
+
+Authorization Header:
+É o cabeçalho usado para enviar o token.
+
+Frase final:
+
+"O JWT identifica o usuário.
+O Guard verifica se essa identificação é válida.
+A rota privada só executa quando o Guard permite."
