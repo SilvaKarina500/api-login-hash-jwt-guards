@@ -7,7 +7,7 @@ import { AuthGuard } from './auth.guard';
 
 @Module({
   imports: [DatabaseModule, JwtModule.register({
-    secret: process.env.JWT_SECRET,
+    secret: 'chave-secreta-da-aula',
     signOptions: {
       expiresIn: '1h'
     }
